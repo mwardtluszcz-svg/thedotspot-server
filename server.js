@@ -19,15 +19,14 @@ licenses.set('TDS-TEST-1234-5678', {
   createdAt: new Date().toISOString()
 });
 
-// ── YOUR LEMONSQUEEZY VARIANT IDs ────────────────────────────────────────────
+// ── YOUR LEMONSQUEEZY VARIANT IDs ─────────────────────────────────────────────
 const VARIANTS = {
-  '894951':  { plan: 'free',      scansLimit: 50 },
-  '894953':  { plan: 'pro',       scansLimit: 1000 },
-  '1412680': { plan: 'power',     scansLimit: 5000 },
-  '1412685': { plan: 'unlimited', scansLimit: 20000 },
+  '1408374': { plan: 'pro',   scansLimit: 500 },
+  '1412680': { plan: 'power', scansLimit: 2000 },
+  '1412726': { plan: 'max',   scansLimit: 10000 },
 };
 
-// ── VERIFY LICENSE ───────────────────────────────────────────────────────────
+// ── VERIFY LICENSE ────────────────────────────────────────────────────────────
 app.get('/verify/:key', (req, res) => {
   const key = req.params.key?.toUpperCase().trim();
   const lic = licenses.get(key);
@@ -35,10 +34,10 @@ app.get('/verify/:key', (req, res) => {
   if (lic.status !== 'active') return res.status(403).json({ valid: false, reason: `License ${lic.status}` });
   const remaining = lic.scansLimit === Infinity ? 'unlimited' : Math.max(0, lic.scansLimit - lic.scansUsed);
   if (remaining === 0) return res.status(402).json({ valid: false, reason: 'Scan limit reached. Upgrade at thedotspot.app' });
-  res.json({ valid: true, plan: lic.plan, email: lic.email, scansUsed: lic.scansUsed, scansLimit: lic.scansLimit === Infinity ? 'unlimited' : lic.scansLimit, remaining });
+  res.json({ valid: true, plan: lic.plan, email: lic.email, scansUsed: lic.scansUsed, scansLimit: lic.scansLimit === Infinity ? 'unlimited' : lic.scansLimit });
 });
 
-// ── TRACK SCAN ───────────────────────────────────────────────────────────────
+// ── TRACK SCAN ────────────────────────────────────────────────────────────────
 app.post('/scan/:key', (req, res) => {
   const key = req.params.key?.toUpperCase().trim();
   const lic = licenses.get(key);
@@ -48,7 +47,7 @@ app.post('/scan/:key', (req, res) => {
   res.json({ ok: true, scansUsed: lic.scansUsed });
 });
 
-// ── LEMONSQUEEZY WEBHOOK ─────────────────────────────────────────────────────
+// ── LEMONSQUEEZY WEBHOOK ──────────────────────────────────────────────────────
 app.post('/webhook/lemonsqueezy', (req, res) => {
   const secret = process.env.LEMONSQUEEZY_WEBHOOK_SECRET;
   if (secret) {
@@ -64,25 +63,27 @@ app.post('/webhook/lemonsqueezy', (req, res) => {
   const attrs = data?.attributes || {};
   const email = attrs.user_email || attrs.customer_email || '';
   const variantId = String(attrs.variant_id || attrs.first_order_item?.variant_id);
-  const plan = VARIANTS[variantId] || { plan: 'free', scansLimit: 50 };
+  const plan = VARIANTS[variantId] || { plan: 'pro', scansLimit: 500 };
 
   console.log(`[${event}] ${email} → ${plan.plan} (variant ${variantId})`);
 
   if (event === 'order_created' || event === 'subscription_created') {
     const key = genKey();
-    licenses.set(key, { email, plan: plan.plan, status: 'active', scansUsed: 0, scansLimit: plan.scansLimit, createdAt: new Date().toISOString(), lsId: data?.id });
+    licenses.set(key, { email, plan: plan.plan, status: 'active', scansUsed: 0, scansLimit: plan.scansLimit, lsId: data?.id, createdAt: new Date().toISOString() });
     console.log(`[Key Created] ${key}`);
     // TODO: Email key to customer — see README
-
   } else if (event === 'subscription_cancelled' || event === 'subscription_expired') {
     for (const [k, l] of licenses) { if (l.lsId === data?.id) { l.status = 'cancelled'; break; } }
-
   } else if (event === 'subscription_updated') {
-    for (const [k, l] of licenses) {
-      if (l.lsId === data?.id) {
-        const np = VARIANTS[variantId];
-        if (np) { l.plan = np.plan; l.scansLimit = np.scansLimit; }
-        break;
+    const newVariantId = String(attrs.variant_id);
+    const newPlan = VARIANTS[newVariantId];
+    if (newPlan) {
+      for (const [k, l] of licenses) {
+        if (l.lsId === data?.id) {
+          l.plan = newPlan.plan;
+          l.scansLimit = newPlan.scansLimit;
+          break;
+        }
       }
     }
   }
@@ -90,7 +91,7 @@ app.post('/webhook/lemonsqueezy', (req, res) => {
   res.json({ received: true });
 });
 
-// ── ADMIN ────────────────────────────────────────────────────────────────────
+// ── ADMIN ─────────────────────────────────────────────────────────────────────
 app.get('/admin/licenses', (req, res) => {
   if (req.headers['x-admin-key'] !== process.env.ADMIN_KEY) return res.status(401).json({ error: 'Unauthorized' });
   res.json(Array.from(licenses.entries()).map(([key, val]) => ({ key, ...val })));
@@ -107,7 +108,7 @@ function genKey() {
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
   console.log(`🟢🔴 TheDotSpot license server on port ${PORT}`);
-  console.log(`   Free=894951 | Pro=894953 | Team=894955`);
+  console.log(`   Pro=1408374 | Power=1412680 | Max=1412726`);
   console.log(`   Webhook: POST /webhook/lemonsqueezy`);
-  console.log(`   Verify:  GET  /verify/:key`);
+  console.log(`   Verify:  GET /verify/:key`);
 });
